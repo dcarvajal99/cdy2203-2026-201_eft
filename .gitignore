@@ -34,3 +34,9 @@ build/
 
 ### macOS ###
 .DS_Store
+
+### Logs y temporales ###
+*.log
+*.log.*
+logs/
+resultado-tests*.txt

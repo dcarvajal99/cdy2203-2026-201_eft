@@ -20,16 +20,40 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.context.annotation.Description;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.beans.factory.annotation.Value;
 
 @Configuration
 @EnableWebSecurity
 public class WebSecurityConfig {
+
+    @Value("${app.users.user.password:#{T(java.util.UUID).randomUUID().toString()}}")
+    private String userPassword;
+
+    @Value("${app.users.admin.password:#{T(java.util.UUID).randomUUID().toString()}}")
+    private String adminPassword;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             .csrf((csrf) -> csrf.disable())
             .sessionManagement((session) -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+            // Cabeceras de seguridad para mitigar hallazgos ZAP
+            // (CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy)
+            .headers((headers) -> headers
+                .contentSecurityPolicy((csp) -> csp.policyDirectives(
+                        "default-src 'self'; "
+                                + "script-src 'self'; "
+                                + "style-src 'self' 'unsafe-inline'; "  // necesario por estilos inline en templates Thymeleaf legacy
+                                + "img-src 'self' data:; "
+                                + "object-src 'none'; "
+                                + "base-uri 'self'; "
+                                + "form-action 'self'; "
+                                + "frame-ancestors 'none'"))
+                .contentTypeOptions(contentTypeOptions -> { /* nosniff por defecto */ })
+                .frameOptions(frameOptions -> frameOptions.deny())
+                .referrerPolicy(referrerPolicy -> referrerPolicy.policy(
+                        org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+            )
             .authorizeHttpRequests((requests) -> requests
                 .requestMatchers("/", "/home").permitAll()
                 .requestMatchers("/login", "/api/auth/**").permitAll()
@@ -60,15 +84,17 @@ public class WebSecurityConfig {
     @Bean
     @Description("In memory Userdetails service registered since DB doesn't have user table ")
     public UserDetailsService users() {
-        // The builder will ensure the passwords are encoded before saving in memory
+        // Las passwords se inyectan desde application.properties o variables de entorno
+        // (ver app.users.user.password y app.users.admin.password). Si no se configuran,
+        // se genera un UUID aleatorio en cada arranque para evitar credenciales hardcodeadas.
         UserDetails user = User.builder()
                 .username("user")
-                .password(passwordEncoder().encode("password"))
+                .password(passwordEncoder().encode(userPassword))
                 .roles("USER")
                 .build();
         UserDetails admin = User.builder()
                 .username("admin")
-                .password(passwordEncoder().encode("password"))
+                .password(passwordEncoder().encode(adminPassword))
                 .roles("USER", "ADMIN")
                 .build();
         return new InMemoryUserDetailsManager(user, admin);
